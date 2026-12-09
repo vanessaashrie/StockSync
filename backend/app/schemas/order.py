@@ -117,6 +117,19 @@ class OrderListItemResponse(BaseModel):
     updated_at: datetime
 
 
+class OrderApprovalSummary(BaseModel):
+    """Compact approval audit entry embedded in order detail responses."""
+
+    id: uuid.UUID
+    action: Literal["approved", "rejected"]
+    reason: str | None
+    order_total_snapshot: Decimal
+    performed_by_user_id: uuid.UUID | None
+    performed_by_name: str | None
+    performed_by_email: str | None
+    created_at: datetime
+
+
 class OrderDetailResponse(BaseModel):
     """Full order details including retailer info, line items, and allowed actions."""
 
@@ -135,6 +148,7 @@ class OrderDetailResponse(BaseModel):
     updated_at: datetime
     retailer: OrderRetailerSummary
     items: list[OrderItemResponse]
+    approval_history: list[OrderApprovalSummary] = Field(default_factory=list)
     can_edit: bool
     can_cancel: bool
 

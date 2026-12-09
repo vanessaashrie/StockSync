@@ -8,7 +8,8 @@ import uuid
 from sqlalchemy import asc, case, desc, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.models.order import Order
+from app.models.order import Order, OrderItem
+from app.models.order_approval import OrderApproval
 from app.models.product import Product
 from app.models.retailer import Retailer
 from app.schemas.order import OrderSortField, OrderStatus, SortOrder
@@ -146,7 +147,11 @@ class OrderRepository:
     ) -> Order | None:
         return db.execute(
             select(Order)
-            .options(joinedload(Order.retailer), selectinload(Order.items))
+            .options(
+                joinedload(Order.retailer),
+                selectinload(Order.items),
+                selectinload(Order.approvals).joinedload(OrderApproval.performed_by),
+            )
             .where(Order.id == order_id, Order.business_id == business_id)
         ).scalar_one_or_none()
 

@@ -14,6 +14,7 @@ from app.models.order import Order, OrderItem
 from app.repositories.order_repository import OrderRepository
 from app.repositories.retailer_repository import RetailerRepository
 from app.schemas.order import (
+    OrderApprovalSummary,
     OrderCancelRequest,
     OrderCreate,
     OrderDetailResponse,
@@ -119,6 +120,19 @@ def _to_order_detail(order: Order) -> OrderDetailResponse:
                 line_total=Decimal(str(item.line_total)).quantize(Decimal("0.01")),
             )
             for item in order.items
+        ],
+        approval_history=[
+            OrderApprovalSummary(
+                id=a.id,
+                action=a.action,  # type: ignore[arg-type]
+                reason=a.reason,
+                order_total_snapshot=Decimal(str(a.order_total_snapshot)).quantize(Decimal("0.01")),
+                performed_by_user_id=a.performed_by_user_id,
+                performed_by_name=a.performed_by.full_name if a.performed_by else None,
+                performed_by_email=a.performed_by.email if a.performed_by else None,
+                created_at=a.created_at,
+            )
+            for a in order.approvals
         ],
         can_edit=order.status in EDITABLE_STATUSES,
         can_cancel=order.status in CANCELLABLE_STATUSES,

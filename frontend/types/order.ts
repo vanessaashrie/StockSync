@@ -66,6 +66,17 @@ export interface OrderListItem {
   updated_at: string;
 }
 
+export interface OrderApprovalSummary {
+  id: string;
+  action: "approved" | "rejected";
+  reason: string | null;
+  order_total_snapshot: string;
+  performed_by_user_id: string | null;
+  performed_by_name: string | null;
+  performed_by_email: string | null;
+  created_at: string;
+}
+
 export interface OrderDetail {
   id: string;
   business_id: string;
@@ -82,6 +93,7 @@ export interface OrderDetail {
   updated_at: string;
   retailer: OrderRetailerSummary;
   items: OrderItem[];
+  approval_history?: OrderApprovalSummary[];
   can_edit: boolean;
   can_cancel: boolean;
 }

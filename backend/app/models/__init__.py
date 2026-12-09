@@ -4,6 +4,7 @@ from app.models.business import Business
 from app.models.business_user import BusinessUser
 from app.models.inventory_movement import InventoryMovement
 from app.models.order import Order, OrderItem
+from app.models.order_approval import OrderApproval
 from app.models.product import Product
 from app.models.retailer import Retailer
 
@@ -15,4 +16,5 @@ __all__ = [
     "Retailer",
     "Order",
     "OrderItem",
+    "OrderApproval",
 ]

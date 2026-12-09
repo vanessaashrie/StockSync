@@ -10,6 +10,7 @@ import {
   MapPin,
   Pencil,
   Phone,
+  ShieldCheck,
   Store,
   XCircle,
 } from "lucide-react";
@@ -154,6 +155,14 @@ function OrderDetailContent() {
         </div>
 
         <div className="flex items-center gap-2">
+          {order.status === "pending_approval" ? (
+            <Link href={`/approvals/${order.id}`}>
+              <Button type="button" size="sm">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Review in Approvals
+              </Button>
+            </Link>
+          ) : null}
           {order.can_edit ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
               <Pencil className="h-3.5 w-3.5" />
@@ -296,6 +305,59 @@ function OrderDetailContent() {
             {formatCurrency(order.total_amount)}
           </span>
         </div>
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader className="flex flex-row items-center justify-between border-b border-[#EAEAEA] pb-3">
+          <div>
+            <CardTitle>Approval History</CardTitle>
+            <CardDescription>
+              Audit trail of approval and rejection decisions for this order.
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-4">
+          {!order.approval_history || order.approval_history.length === 0 ? (
+            <p className="text-xs text-[#737373]">
+              No approval or rejection decision recorded yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[#EAEAEA]">
+              {order.approval_history.map((entry) => (
+                <li
+                  key={entry.id}
+                  className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        variant={entry.action === "approved" ? "success" : "accent"}
+                      >
+                        {entry.action === "approved" ? "Approved" : "Rejected"}
+                      </Badge>
+                      <span className="text-xs font-medium text-[#242424]">
+                        {entry.performed_by_name ||
+                          entry.performed_by_email ||
+                          "Authenticated Staff"}
+                      </span>
+                    </div>
+                    {entry.reason ? (
+                      <p className="mt-1 text-xs text-[#737373]">
+                        Reason: {entry.reason}
+                      </p>
+                    ) : null}
+                  </div>
+                  <span className="text-[11px] text-[#737373]">
+                    {new Date(entry.created_at).toLocaleString("en-IN", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
       </Card>
 
       {editOpen ? (

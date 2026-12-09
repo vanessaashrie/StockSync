@@ -83,6 +83,11 @@ class Order(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Base):
     items: Mapped[list["OrderItem"]] = relationship(
         back_populates="order", cascade="all, delete-orphan"
     )
+    approvals: Mapped[list["OrderApproval"]] = relationship(
+        back_populates="order",
+        cascade="all, delete-orphan",
+        order_by="desc(OrderApproval.created_at)",
+    )
 
 
 class OrderItem(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Base):
