@@ -37,3 +37,6 @@ class Retailer(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Base):
 
     business: Mapped["Business"] = relationship(back_populates="retailers")
     orders: Mapped[list["Order"]] = relationship(back_populates="retailer")
+    payments: Mapped[list["Payment"]] = relationship(
+        back_populates="retailer", order_by="desc(Payment.payment_date)"
+    )

@@ -17,10 +17,12 @@ from app.schemas.retailer import (
     RetailerCreate,
     RetailerListResponse,
     RetailerOrderHistoryItem,
+    RetailerPaymentHistoryItem,
     RetailerProfileResponse,
     RetailerResponse,
     RetailerSortField,
     RetailerSummary,
+    RetailerUnpaidOrderItem,
     RetailerUpdate,
     SortOrder,
 )
@@ -82,11 +84,11 @@ class RetailerService:
             _to_retailer_response(
                 retailer,
                 total_purchases=total_purchases,
-                total_payments_received=Decimal("0.00"),
+                total_payments_received=total_payments,
                 outstanding_balance=outstanding_balance,
                 last_order_date=last_order_date,
             )
-            for retailer, total_purchases, outstanding_balance, last_order_date in rows
+            for retailer, total_purchases, total_payments, outstanding_balance, last_order_date in rows
         ]
 
         summary = RetailerSummary(
@@ -155,6 +157,12 @@ class RetailerService:
         orders = RetailerRepository.list_retailer_orders(
             db, actor.business_id, retailer.id
         )
+        payments = RetailerRepository.list_retailer_payments(
+            db, actor.business_id, retailer.id
+        )
+        unpaid_order_rows = RetailerRepository.list_unpaid_confirmed_orders(
+            db, actor.business_id, retailer.id
+        )
 
         order_history = [
             RetailerOrderHistoryItem(
@@ -168,6 +176,33 @@ class RetailerService:
             for order in orders
         ]
 
+        unpaid_orders = [
+            RetailerUnpaidOrderItem(
+                order_id=order.id,
+                order_number=order.order_number,
+                status=order.status,
+                total_amount=Decimal(str(order.total_amount)).quantize(Decimal("0.01")),
+                paid_amount=paid_amount,
+                remaining_due=remaining_due,
+                created_at=order.created_at,
+            )
+            for order, paid_amount, remaining_due in unpaid_order_rows
+        ]
+
+        payment_history = [
+            RetailerPaymentHistoryItem(
+                id=p.id,
+                order_id=p.order_id,
+                order_number=p.order.order_number if p.order else None,
+                amount=Decimal(str(p.amount)).quantize(Decimal("0.01")),
+                method=p.payment_method,
+                reference=p.reference_id,
+                payment_date=p.payment_date,
+                received_at=p.created_at,
+            )
+            for p in payments
+        ]
+
         activity: list[RetailerActivityItem] = [
             RetailerActivityItem(
                 id=f"order-{order.id}",
@@ -178,6 +213,17 @@ class RetailerService:
             )
             for order in orders[:10]
         ]
+        for p in payments[:10]:
+            target = f" for {p.order.order_number}" if p.order else ""
+            activity.append(
+                RetailerActivityItem(
+                    id=f"payment-{p.id}",
+                    event_type="payment_received",
+                    title=f"Payment received ({p.payment_method.replace('_', ' ').upper()})",
+                    description=f"INR {Decimal(str(p.amount)).quantize(Decimal('0.01'))}{target}",
+                    timestamp=p.created_at,
+                )
+            )
         activity.append(
             RetailerActivityItem(
                 id=f"retailer-created-{retailer.id}",
@@ -199,7 +245,8 @@ class RetailerService:
             ),
             order_count=confirmed_count,
             order_history=order_history,
-            payment_history=[],
+            unpaid_orders=unpaid_orders,
+            payment_history=payment_history,
             recent_activity=activity,
         )
 
@@ -267,6 +314,10 @@ class RetailerService:
         if RetailerRepository.has_orders(db, actor.business_id, retailer.id):
             raise ConflictError(
                 "Cannot delete this retailer because they have existing order records."
+            )
+        if RetailerRepository.has_payments(db, actor.business_id, retailer.id):
+            raise ConflictError(
+                "Cannot delete this retailer because they have existing payment records."
             )
 
         db.delete(retailer)

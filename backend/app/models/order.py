@@ -88,6 +88,10 @@ class Order(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Base):
         cascade="all, delete-orphan",
         order_by="desc(OrderApproval.created_at)",
     )
+    payments: Mapped[list["Payment"]] = relationship(
+        back_populates="order",
+        order_by="desc(Payment.payment_date)",
+    )
 
 
 class OrderItem(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Base):

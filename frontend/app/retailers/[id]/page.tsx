@@ -12,10 +12,12 @@ import {
   MapPin,
   Pencil,
   Phone,
+  Plus,
   ShoppingBag,
   Trash2,
   User,
 } from "lucide-react";
+import { RecordPaymentModal } from "@/components/payments/record-payment-modal";
 import { DeleteRetailerModal } from "@/components/retailers/delete-retailer-modal";
 import { RetailerFormModal } from "@/components/retailers/retailer-form-modal";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +55,9 @@ function RetailerProfileContent() {
   const [reloadTick, setReloadTick] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [paymentModal, setPaymentModal] = useState<{ open: boolean; orderId?: string }>({
+    open: false,
+  });
 
   const refreshProfile = useCallback(() => {
     setLoading(true);
@@ -113,7 +118,14 @@ function RetailerProfileContent() {
     );
   }
 
-  const { retailer, order_count, order_history, payment_history, recent_activity } = profile;
+  const {
+    retailer,
+    order_count,
+    order_history,
+    unpaid_orders,
+    payment_history,
+    recent_activity,
+  } = profile;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -133,6 +145,16 @@ function RetailerProfileContent() {
         </div>
 
         <div className="flex items-center gap-2">
+          {Number(retailer.outstanding_balance) > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setPaymentModal({ open: true })}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Record Payment
+            </Button>
+          ) : null}
           <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
             <Pencil className="h-3.5 w-3.5" />
             Edit
@@ -232,6 +254,75 @@ function RetailerProfileContent() {
         </Card>
       </div>
 
+      {/* Unpaid / Partially Paid Orders */}
+      <Card className="overflow-hidden">
+        <CardHeader className="flex flex-row items-center justify-between border-b border-[#EAEAEA] pb-3">
+          <div>
+            <CardTitle>Unpaid & Partially Paid Orders</CardTitle>
+            <CardDescription>
+              Confirmed orders with remaining balance due
+            </CardDescription>
+          </div>
+          <Badge variant={unpaid_orders.length > 0 ? "accent" : "success"}>
+            {unpaid_orders.length} open
+          </Badge>
+        </CardHeader>
+        {unpaid_orders.length === 0 ? (
+          <CardContent className="py-6 text-center">
+            <p className="text-xs font-medium text-[#242424]">All confirmed orders are settled</p>
+          </CardContent>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-[#EAEAEA] bg-[#F8F8F8] text-[11px] font-medium uppercase tracking-wider text-[#737373]">
+                <tr>
+                  <th className="px-4 py-2.5">Order #</th>
+                  <th className="px-4 py-2.5 text-right">Order Total</th>
+                  <th className="px-4 py-2.5 text-right">Paid</th>
+                  <th className="px-4 py-2.5 text-right">Remaining Due</th>
+                  <th className="px-4 py-2.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EAEAEA] bg-white">
+                {unpaid_orders.map((uo) => (
+                  <tr key={uo.order_id}>
+                    <td className="px-4 py-2.5 font-mono text-xs font-medium text-[#242424]">
+                      <Link
+                        href={`/orders/${uo.order_id}`}
+                        className="hover:text-[#AA0003] hover:underline"
+                      >
+                        {uo.order_number}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono text-xs text-[#737373]">
+                      {formatCurrency(uo.total_amount)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono text-xs text-emerald-700">
+                      {formatCurrency(uo.paid_amount)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-[#AA0003]">
+                      {formatCurrency(uo.remaining_due)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setPaymentModal({ open: true, orderId: uo.order_id })
+                        }
+                      >
+                        Settle
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
       {/* Order History & Payment History */}
       <div className="grid gap-5 lg:grid-cols-12">
         <Card className="overflow-hidden lg:col-span-7">
@@ -299,7 +390,7 @@ function RetailerProfileContent() {
           )}
         </Card>
 
-        <Card className="lg:col-span-5">
+        <Card className="overflow-hidden lg:col-span-5">
           <CardHeader className="flex flex-row items-center justify-between border-b border-[#EAEAEA] pb-3">
             <div className="flex items-center gap-2">
               <IndianRupee className="h-4 w-4 text-[#737373]" />
@@ -307,12 +398,55 @@ function RetailerProfileContent() {
             </div>
             <Badge variant="neutral">{payment_history.length} recorded</Badge>
           </CardHeader>
-          <CardContent className="py-8 text-center">
-            <p className="text-xs font-medium text-[#242424]">No payments recorded yet</p>
-            <p className="mt-1 text-[11px] text-[#737373]">
-              Partial and full settlements will appear here once the Payments module is implemented.
-            </p>
-          </CardContent>
+          {payment_history.length === 0 ? (
+            <CardContent className="py-8 text-center">
+              <p className="text-xs font-medium text-[#242424]">No payments recorded yet</p>
+              <p className="mt-1 text-[11px] text-[#737373]">
+                Partial and full settlements will appear here once recorded.
+              </p>
+            </CardContent>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead className="border-b border-[#EAEAEA] bg-[#F8F8F8] text-[11px] font-medium uppercase tracking-wider text-[#737373]">
+                  <tr>
+                    <th className="px-4 py-2.5">Date</th>
+                    <th className="px-4 py-2.5">Method</th>
+                    <th className="px-4 py-2.5">Order</th>
+                    <th className="px-4 py-2.5 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EAEAEA] bg-white">
+                  {payment_history.map((ph) => (
+                    <tr key={ph.id}>
+                      <td className="px-4 py-2.5 text-xs text-[#737373] whitespace-nowrap">
+                        {new Date(ph.payment_date).toLocaleDateString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Badge variant="neutral">
+                          {ph.method === "upi"
+                            ? "UPI"
+                            : ph.method === "bank_transfer"
+                              ? "Bank"
+                              : "Cash"}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-xs text-[#737373]">
+                        {ph.order_number || "General"}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-emerald-700">
+                        {formatCurrency(ph.amount)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
       </div>
 
@@ -333,6 +467,16 @@ function RetailerProfileContent() {
           retailer={retailer}
           onClose={() => setDeleteOpen(false)}
           onDeleted={() => router.push("/retailers")}
+        />
+      ) : null}
+      {paymentModal.open ? (
+        <RecordPaymentModal
+          key={`retailer-pay-${retailer.id}-${paymentModal.orderId ?? "general"}`}
+          open={paymentModal.open}
+          defaultRetailerId={retailer.id}
+          defaultOrderId={paymentModal.orderId ?? ""}
+          onClose={() => setPaymentModal({ open: false })}
+          onRecorded={refreshProfile}
         />
       ) : null}
     </div>

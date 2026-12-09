@@ -70,15 +70,28 @@ export interface RetailerOrderHistoryItem {
 
 export interface RetailerPaymentHistoryItem {
   id: string;
+  order_id: string | null;
+  order_number: string | null;
   amount: string;
   method: string;
   reference: string | null;
+  payment_date: string;
   received_at: string;
+}
+
+export interface RetailerUnpaidOrderItem {
+  order_id: string;
+  order_number: string;
+  status: string;
+  total_amount: string;
+  paid_amount: string;
+  remaining_due: string;
+  created_at: string;
 }
 
 export interface RetailerActivityItem {
   id: string;
-  event_type: "retailer_created" | "order_created";
+  event_type: "retailer_created" | "order_created" | "payment_received";
   title: string;
   description: string;
   timestamp: string;
@@ -88,6 +101,7 @@ export interface RetailerProfileResponse {
   retailer: Retailer;
   order_count: number;
   order_history: RetailerOrderHistoryItem[];
+  unpaid_orders: RetailerUnpaidOrderItem[];
   payment_history: RetailerPaymentHistoryItem[];
   recent_activity: RetailerActivityItem[];
 }

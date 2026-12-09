@@ -1,7 +1,7 @@
 """Pydantic schemas for Retailer directory, CRUD, and detailed profile."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -146,20 +146,35 @@ class RetailerOrderHistoryItem(BaseModel):
 
 
 class RetailerPaymentHistoryItem(BaseModel):
-    """Payment record shape (populated once Payments module is implemented)."""
+    """Persisted payment record displayed on a retailer profile."""
 
     id: uuid.UUID
+    order_id: uuid.UUID | None = None
+    order_number: str | None = None
     amount: Decimal
     method: str
     reference: str | None
+    payment_date: date
     received_at: datetime
 
 
+class RetailerUnpaidOrderItem(BaseModel):
+    """Confirmed order with remaining unpaid balance."""
+
+    order_id: uuid.UUID
+    order_number: str
+    status: str
+    total_amount: Decimal
+    paid_amount: Decimal
+    remaining_due: Decimal
+    created_at: datetime
+
+
 class RetailerActivityItem(BaseModel):
-    """Timeline entry derived from persisted retailer and order events."""
+    """Timeline entry derived from persisted retailer, order, and payment events."""
 
     id: str
-    event_type: Literal["retailer_created", "order_created"]
+    event_type: Literal["retailer_created", "order_created", "payment_received"]
     title: str
     description: str
     timestamp: datetime
@@ -171,5 +186,6 @@ class RetailerProfileResponse(BaseModel):
     retailer: RetailerResponse
     order_count: int
     order_history: list[RetailerOrderHistoryItem]
+    unpaid_orders: list[RetailerUnpaidOrderItem] = Field(default_factory=list)
     payment_history: list[RetailerPaymentHistoryItem]
     recent_activity: list[RetailerActivityItem]
