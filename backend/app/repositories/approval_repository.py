@@ -131,7 +131,7 @@ class ApprovalRepository:
     ) -> Order | None:
         return db.execute(
             select(Order)
-            .options(selectinload(Order.items))
+            .options(joinedload(Order.retailer), selectinload(Order.items))
             .where(Order.id == order_id, Order.business_id == business_id)
             .with_for_update()
         ).scalar_one_or_none()

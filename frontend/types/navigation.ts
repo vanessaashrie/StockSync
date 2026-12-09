@@ -3,6 +3,7 @@ export type NavKey =
   | "inventory"
   | "orders"
   | "approvals"
+  | "deliveries"
   | "retailers"
   | "payments"
   | "analytics"

@@ -8,6 +8,7 @@ import {
   Settings,
   ShieldCheck,
   Store,
+  Truck,
   type LucideIcon,
 } from "lucide-react";
 import type { NavItemConfig } from "@/types/navigation";
@@ -44,6 +45,13 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/approvals",
     icon: ShieldCheck,
     description: "Human-in-the-loop review before stock deduction and dispatch scheduling.",
+  },
+  {
+    key: "deliveries",
+    label: "Deliveries",
+    href: "/deliveries",
+    icon: Truck,
+    description: "Track scheduled, dispatched, delivered, and failed order deliveries.",
   },
   {
     key: "retailers",

@@ -27,6 +27,7 @@ from app.schemas.approval import (
     SortOrder,
 )
 from app.schemas.order import OrderRetailerSummary
+from app.services.delivery_service import DeliveryService
 from app.services.order_service import EDITABLE_STATUSES
 
 
@@ -274,6 +275,9 @@ class ApprovalService:
         )
         db.add(approval)
 
+        # Create scheduled delivery snapshot atomically in the same transaction
+        DeliveryService.create_delivery_for_confirmed_order(db, order)
+
         # Step 12: Atomic commit (rollback on any failure or concurrent unique violation)
         try:
             db.commit()
@@ -283,6 +287,9 @@ class ApprovalService:
             raise ConflictError(
                 f"Order '{order.order_number}' has already been processed."
             ) from exc
+        except Exception:
+            db.rollback()
+            raise
 
         return ApprovalDecisionResponse(
             order_id=order.id,

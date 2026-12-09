@@ -2,6 +2,7 @@
 
 from app.models.business import Business
 from app.models.business_user import BusinessUser
+from app.models.delivery import Delivery
 from app.models.inventory_movement import InventoryMovement
 from app.models.order import Order, OrderItem
 from app.models.order_approval import OrderApproval
@@ -19,4 +20,5 @@ __all__ = [
     "OrderItem",
     "OrderApproval",
     "Payment",
+    "Delivery",
 ]

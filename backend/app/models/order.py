@@ -92,6 +92,10 @@ class Order(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Base):
         back_populates="order",
         order_by="desc(Payment.payment_date)",
     )
+    delivery: Mapped["Delivery | None"] = relationship(
+        back_populates="order",
+        uselist=False,
+    )
 
 
 class OrderItem(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Base):
