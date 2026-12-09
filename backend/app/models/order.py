@@ -31,7 +31,8 @@ class Order(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Base):
         UniqueConstraint("business_id", "order_number", name="business_order_number"),
         UniqueConstraint("business_id", "source_message_id", name="business_source_message"),
         CheckConstraint(
-            "status IN ('pending_approval', 'approved', 'rejected', "
+            "status IN ('received', 'processing', 'needs_clarification', "
+            "'pending_approval', 'confirmed', 'approved', 'rejected', "
             "'scheduled', 'dispatched', 'delivered', 'cancelled')",
             name="valid_status",
         ),
@@ -74,6 +75,7 @@ class Order(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Base):
         nullable=True,
     )
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    requested_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     scheduled_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     business: Mapped["Business"] = relationship(back_populates="orders")

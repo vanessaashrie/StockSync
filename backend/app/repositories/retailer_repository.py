@@ -13,7 +13,7 @@ from app.models.retailer import Retailer
 from app.schemas.retailer import BalanceStatusFilter, RetailerSortField, SortOrder
 
 # Confirmed order statuses included in total_purchases and outstanding_balance
-CONFIRMED_ORDER_STATUSES = ("approved", "scheduled", "dispatched", "delivered")
+CONFIRMED_ORDER_STATUSES = ("confirmed", "approved", "scheduled", "dispatched", "delivered")
 
 
 def _confirmed_orders_subquery(business_id: uuid.UUID):
