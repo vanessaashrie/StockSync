@@ -1,0 +1,18 @@
+"""ORM model registry imported by Alembic and application startup."""
+
+from app.models.business import Business
+from app.models.business_user import BusinessUser
+from app.models.inventory_movement import InventoryMovement
+from app.models.order import Order, OrderItem
+from app.models.product import Product
+from app.models.retailer import Retailer
+
+__all__ = [
+    "Business",
+    "BusinessUser",
+    "Product",
+    "InventoryMovement",
+    "Retailer",
+    "Order",
+    "OrderItem",
+]

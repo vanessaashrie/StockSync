@@ -1,0 +1,1 @@
+"""StockSync backend application package."""
