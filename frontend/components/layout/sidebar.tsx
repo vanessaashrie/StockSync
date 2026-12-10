@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, Layers3, X } from "lucide-react";
+import { Building2, Layers3, LogOut, X } from "lucide-react";
+import { useAuth } from "@/components/auth/auth-provider";
 import { NAV_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +14,7 @@ interface SidebarProps {
 
 export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const pathname = usePathname();
+  const { profile, user, signOut } = useAuth();
 
   const navContent = (
     <div className="flex h-full flex-col border-r border-[#EAEAEA] bg-white">
@@ -84,23 +86,34 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
 
       {/* Business / User Profile Footer */}
       <div className="border-t border-[#EAEAEA] p-3">
-        <Link
-          href="/settings"
-          onClick={onClose}
-          className="flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-[#F8F8F8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#AA0003]/25"
-        >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#EAEAEA] bg-[#F8F8F8] text-[#242424]">
-            <Building2 className="h-4 w-4 text-[#737373]" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-[#242424]">
-              Wholesale Workspace
-            </p>
-            <p className="truncate text-[11px] text-[#737373]">
-              Auth pending setup
-            </p>
-          </div>
-        </Link>
+        <div className="flex items-center gap-2 rounded-md px-2 py-1.5">
+          <Link
+            href="/settings"
+            onClick={onClose}
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md transition-colors hover:bg-[#F8F8F8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#AA0003]/25"
+          >
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#EAEAEA] bg-[#F8F8F8] text-[#242424]">
+              <Building2 className="h-4 w-4 text-[#737373]" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-[#242424]">
+                {profile?.business_name || "Wholesale Workspace"}
+              </p>
+              <p className="truncate text-[11px] text-[#737373]">
+                {profile?.full_name || user?.email || "Authenticated"}
+              </p>
+            </div>
+          </Link>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            title="Sign out"
+            aria-label="Sign out"
+            className="shrink-0 rounded-md p-1.5 text-[#737373] transition-colors hover:bg-[#F8F8F8] hover:text-[#AA0003] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#AA0003]/25"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
     </div>
   );

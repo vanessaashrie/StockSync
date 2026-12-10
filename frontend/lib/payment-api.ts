@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "@/lib/api";
+import { notifyUnauthorized } from "@/lib/auth-api";
 import { ApiError } from "@/lib/inventory-api";
 import type {
   PaymentCreatePayload,
@@ -32,6 +33,9 @@ async function handleResponse<T>(response: Response): Promise<T> {
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      notifyUnauthorized();
+    }
     const message =
       typeof body?.detail === "string"
         ? body.detail
