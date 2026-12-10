@@ -3,10 +3,12 @@
 import asyncio
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
+from sqlalchemy.dialects import postgresql
 
 from app.main import app
-from app.models import InventoryMovement, OrderApproval, Product
+from app.models import InventoryMovement, Order, OrderApproval, Product
+from app.repositories.approval_repository import ApprovalRepository
 from tests.test_health import create_sqlite_test_session_factory
 from tests.test_inventory import _make_token, _request, _seed_two_businesses, _with_test_overrides
 from tests.test_orders import _seed_catalog_and_retailers
@@ -313,5 +315,64 @@ def test_rejection_rules_invalid_states_and_tenant_isolation() -> None:
             assert (
                 db.execute(select(func.count()).select_from(InventoryMovement)).scalar_one() == 0
             )
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_get_order_locked_avoids_outer_join_with_for_update() -> None:
+    """Regression test: get_order_locked must never combine LEFT OUTER JOIN with FOR UPDATE (PostgreSQL 500)."""
+    session_factory = create_sqlite_test_session_factory()
+    user_a, user_b = _seed_two_businesses(session_factory)
+    ids = _seed_catalog_and_retailers(
+        session_factory, user_a.business_id, user_b.business_id
+    )
+    token_a = _make_token(user_a.auth_user_id)
+    _with_test_overrides(session_factory)
+
+    try:
+        created = asyncio.run(
+            _request(
+                "POST",
+                "/api/v1/orders",
+                token=token_a,
+                json={
+                    "retailer_id": str(ids["ret_a1"]),
+                    "items": [{"product_id": str(ids["prod_a1"]), "quantity": 1}],
+                },
+            )
+        )
+        assert created.status_code == 201
+        order_id = uuid.UUID(created.json()["id"])
+
+        executed_sql: list[str] = []
+        engine = session_factory.kw["bind"]
+
+        def _capture_sql(_conn, _cursor, statement, _params, _ctx, _executemany):
+            executed_sql.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _capture_sql)
+        try:
+            with session_factory() as db:
+                locked = ApprovalRepository.get_order_locked(
+                    db, user_a.business_id, order_id
+                )
+                assert locked is not None
+                assert locked.retailer.shop_name == "Kaveri Kirana"
+                assert len(locked.items) == 1
+        finally:
+            event.remove(engine, "before_cursor_execute", _capture_sql)
+
+        for stmt in executed_sql:
+            upper = stmt.upper()
+            assert not ("LEFT OUTER JOIN" in upper and "FOR UPDATE" in upper)
+
+        pg_sql = str(
+            select(Order)
+            .where(Order.id == order_id, Order.business_id == user_a.business_id)
+            .with_for_update()
+            .compile(dialect=postgresql.dialect())
+        )
+        assert "FOR UPDATE" in pg_sql
+        assert "LEFT OUTER JOIN" not in pg_sql
     finally:
         app.dependency_overrides.clear()
