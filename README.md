@@ -6,12 +6,17 @@ order intake. Its AI assistant answers business questions from tenant-scoped
 backend tools and can prepare (but not directly execute) supported inventory
 updates for explicit confirmation.
 
-> **Credentials:** Do not commit passwords, API keys, JWT signing secrets, or
+> **Credentials:** Never commit real passwords, API keys, JWT signing secrets, or
 > database connection strings. This repository does not include a demo-account
-> seeder or shared demo credentials. Create an account with the signup flow or
-> request demo access through an authorized secure channel. Keep any demo
-> password in a password manager; rotate it if it has been shared publicly or
-> reused elsewhere.
+> seeder or a provisioned shared demo account. The following values are
+> synthetic documentation examples only; they cannot sign in to any environment:
+>
+> - Email: `shrievanessa@gmail.com`
+> - Password: `12345678`
+>
+> Do not reuse these example values for a real account. Create a local account
+> through signup or request provisioned demo access through an authorized secure
+> channel.
 
 ## Table of contents
 
