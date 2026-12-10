@@ -69,6 +69,7 @@ export interface OrderListItem {
 export interface OrderApprovalSummary {
   id: string;
   action: "approved" | "rejected";
+  approval_source: "manual" | "automatic";
   reason: string | null;
   order_total_snapshot: string;
   performed_by_user_id: string | null;

@@ -2,16 +2,98 @@
 
 import asyncio
 import uuid
+from decimal import Decimal
 
 from sqlalchemy import event, func, select
 from sqlalchemy.dialects import postgresql
 
 from app.main import app
-from app.models import InventoryMovement, Order, OrderApproval, Product
+from app.models import Business, InventoryMovement, Order, OrderApproval, Product
 from app.repositories.approval_repository import ApprovalRepository
 from tests.test_health import create_sqlite_test_session_factory
 from tests.test_inventory import _make_token, _request, _seed_two_businesses, _with_test_overrides
 from tests.test_orders import _seed_catalog_and_retailers
+
+
+def test_auto_approval_settings_threshold_exact_and_insufficient_stock() -> None:
+    session_factory = create_sqlite_test_session_factory()
+    user_a, user_b = _seed_two_businesses(session_factory)
+    ids = _seed_catalog_and_retailers(
+        session_factory, user_a.business_id, user_b.business_id
+    )
+    token_a = _make_token(user_a.auth_user_id)
+    token_b = _make_token(user_b.auth_user_id)
+    _with_test_overrides(session_factory)
+
+    try:
+        tenant_b_update = asyncio.run(
+            _request(
+                "PUT",
+                "/api/v1/settings/auto-approval",
+                token=token_b,
+                json={"auto_approval_enabled": True, "auto_approval_limit": "10000.00"},
+            )
+        )
+        assert tenant_b_update.status_code == 200
+
+        with session_factory() as db:
+            business = db.get(Business, user_a.business_id)
+            assert business is not None
+            business.auto_approval_enabled = True
+            business.auto_approval_limit = Decimal("1850.25")
+            db.commit()
+
+        exact = asyncio.run(
+            _request(
+                "POST",
+                "/api/v1/orders",
+                token=token_a,
+                json={
+                    "retailer_id": str(ids["ret_a1"]),
+                    "items": [{"product_id": str(ids["prod_a1"]), "quantity": 1}],
+                },
+            )
+        )
+        assert exact.status_code == 201
+        assert exact.json()["status"] == "confirmed"
+
+        above = asyncio.run(
+            _request(
+                "POST",
+                "/api/v1/orders",
+                token=token_a,
+                json={
+                    "retailer_id": str(ids["ret_a1"]),
+                    "items": [{"product_id": str(ids["prod_a1"]), "quantity": 2}],
+                },
+            )
+        )
+        assert above.status_code == 201
+        assert above.json()["status"] == "pending_approval"
+
+        with session_factory() as db:
+            business = db.get(Business, user_a.business_id)
+            assert business is not None
+            business.auto_approval_limit = Decimal("100000.00")
+            p1 = db.get(Product, ids["prod_a1"])
+            assert p1 is not None
+            p1.stock_quantity = 0
+            db.commit()
+
+        insufficient = asyncio.run(
+            _request(
+                "POST",
+                "/api/v1/orders",
+                token=token_a,
+                json={
+                    "retailer_id": str(ids["ret_a1"]),
+                    "items": [{"product_id": str(ids["prod_a1"]), "quantity": 1}],
+                },
+            )
+        )
+        assert insufficient.status_code == 422
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_successful_approval_deducts_stock_and_records_audit_and_movements() -> None:

@@ -1,6 +1,8 @@
 """Wholesaler business tenant model."""
 
-from sqlalchemy import Boolean, CheckConstraint, Integer, String
+from decimal import Decimal
+
+from sqlalchemy import Boolean, CheckConstraint, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -16,6 +18,10 @@ class Business(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "daily_delivery_capacity >= 0",
             name="daily_delivery_capacity_non_negative",
         ),
+        CheckConstraint(
+            "auto_approval_limit > 0",
+            name="auto_approval_limit_positive",
+        ),
     )
 
     name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -27,6 +33,10 @@ class Business(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     daily_delivery_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    auto_approval_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    auto_approval_limit: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, default=Decimal("10000.00")
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     users: Mapped[list["BusinessUser"]] = relationship(

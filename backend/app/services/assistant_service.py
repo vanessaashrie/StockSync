@@ -2,12 +2,17 @@
 
 import json
 import uuid
+from datetime import UTC, datetime
+ 
+from sqlalchemy import select
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.integrations.groq_client import GroqAssistantClient
 from app.models.assistant import AssistantMessage
+from app.models.assistant_pending_action import AssistantPendingAction
+from app.models.product import Product
 from app.models.business_user import BusinessUser
 from app.repositories.assistant_repository import AssistantRepository
 from app.schemas.assistant import (
@@ -17,6 +22,38 @@ from app.schemas.assistant import (
     AssistantConversationSummary,
     AssistantMessageResponse,
 )
+from app.schemas.assistant_pending_action import (
+    AssistantPendingActionDecisionResponse,
+    AssistantPendingActionResponse,
+)
+from app.schemas.inventory import StockAdjustmentRequest
+from app.services.inventory_service import InventoryService
+
+
+def _pending_action_response(
+    db: Session,
+    action: AssistantPendingAction,
+) -> AssistantPendingActionResponse:
+    product = db.get(Product, action.product_id)
+    if product is None:
+        raise NotFoundError("Pending action product not found.")
+    return AssistantPendingActionResponse(
+        id=action.id,
+        product_id=action.product_id,
+        product_name=product.name,
+        sku=product.sku,
+        unit=product.unit,
+        operation="stock_in",
+        quantity=action.quantity,
+        current_stock=product.stock_quantity,
+        expected_stock=(
+            product.stock_quantity + action.quantity
+            if action.status == "pending"
+            else product.stock_quantity
+        ),
+        status=action.status,  # type: ignore[arg-type]
+        expires_at=action.expires_at,
+    )
 
 
 def _to_message_response(msg: AssistantMessage) -> AssistantMessageResponse:
@@ -33,6 +70,7 @@ def _to_message_response(msg: AssistantMessage) -> AssistantMessageResponse:
         role=msg.role,  # type: ignore[arg-type]
         content=msg.content,
         tools_used=tools,
+        pending_action=None,
         created_at=msg.created_at,
     )
 
@@ -87,6 +125,96 @@ class AssistantService:
         db.commit()
 
     @staticmethod
+    def confirm_pending_action(
+        db: Session,
+        actor: BusinessUser,
+        action_id: uuid.UUID,
+    ) -> AssistantPendingActionDecisionResponse:
+        action = db.execute(
+            select(AssistantPendingAction)
+            .where(
+                AssistantPendingAction.id == action_id,
+                AssistantPendingAction.business_id == actor.business_id,
+                AssistantPendingAction.business_user_id == actor.id,
+            )
+            .with_for_update()
+        ).scalar_one_or_none()
+        if action is None:
+            raise NotFoundError("Pending inventory action not found.")
+        if action.status == "confirmed":
+            raise ConflictError("This inventory action has already been confirmed.")
+        if action.status == "cancelled":
+            raise ConflictError("This inventory action was cancelled.")
+        expires_at = (
+            action.expires_at.replace(tzinfo=UTC)
+            if action.expires_at.tzinfo is None
+            else action.expires_at
+        )
+        if action.status == "expired" or expires_at <= datetime.now(UTC):
+            action.status = "expired"
+            db.commit()
+            raise ConflictError("This inventory action has expired.")
+
+        action.status = "confirmed"
+        try:
+            result = InventoryService.adjust_stock(
+                db,
+                actor,
+                action.product_id,
+                StockAdjustmentRequest(
+                    movement_type="stock_in",
+                    quantity=action.quantity,
+                    reason="Confirmed AI Assistant inventory update",
+                ),
+            )
+        except Exception:
+            action.status = "pending"
+            db.rollback()
+            raise
+
+        response_action = _pending_action_response(db, action)
+        response_action.status = "confirmed"
+        response_action.expected_stock = result.product.stock_quantity
+        response_action.current_stock = result.product.stock_quantity - action.quantity
+        return AssistantPendingActionDecisionResponse(action=response_action)
+
+    @staticmethod
+    def cancel_pending_action(
+        db: Session,
+        actor: BusinessUser,
+        action_id: uuid.UUID,
+    ) -> AssistantPendingActionDecisionResponse:
+        action = db.execute(
+            select(AssistantPendingAction)
+            .where(
+                AssistantPendingAction.id == action_id,
+                AssistantPendingAction.business_id == actor.business_id,
+                AssistantPendingAction.business_user_id == actor.id,
+            )
+            .with_for_update()
+        ).scalar_one_or_none()
+        if action is None:
+            raise NotFoundError("Pending inventory action not found.")
+        if action.status == "confirmed":
+            raise ConflictError("This inventory action has already been confirmed.")
+        if action.status == "cancelled":
+            raise ConflictError("This inventory action was already cancelled.")
+        expires_at = (
+            action.expires_at.replace(tzinfo=UTC)
+            if action.expires_at.tzinfo is None
+            else action.expires_at
+        )
+        if action.status == "expired" or expires_at <= datetime.now(UTC):
+            action.status = "expired"
+            db.commit()
+            raise ConflictError("This inventory action has expired.")
+
+        action.status = "cancelled"
+        db.commit()
+        db.refresh(action)
+        return AssistantPendingActionDecisionResponse(action=_pending_action_response(db, action))
+
+    @staticmethod
     def chat(
         db: Session,
         actor: BusinessUser,
@@ -110,6 +238,21 @@ class AssistantService:
             history=history,
             user_message=payload.message,
         )
+
+        pending_action_response = None
+        if "prepare_inventory_stock_in" in tools_used:
+            pending_action = db.execute(
+                select(AssistantPendingAction)
+                .where(
+                    AssistantPendingAction.business_id == actor.business_id,
+                    AssistantPendingAction.business_user_id == actor.id,
+                    AssistantPendingAction.status == "pending",
+                )
+                .order_by(AssistantPendingAction.created_at.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if pending_action is not None:
+                pending_action_response = _pending_action_response(db, pending_action)
 
         if conv is None:
             title = payload.message[:77] + "..." if len(payload.message) > 80 else payload.message

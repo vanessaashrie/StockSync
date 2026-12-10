@@ -125,6 +125,7 @@ def _to_order_detail(order: Order) -> OrderDetailResponse:
             OrderApprovalSummary(
                 id=a.id,
                 action=a.action,  # type: ignore[arg-type]
+                approval_source=a.approval_source,  # type: ignore[arg-type]
                 reason=a.reason,
                 order_total_snapshot=Decimal(str(a.order_total_snapshot)).quantize(Decimal("0.01")),
                 performed_by_user_id=a.performed_by_user_id,
@@ -240,6 +241,12 @@ class OrderService:
         except IntegrityError as exc:
             db.rollback()
             raise ConflictError("Unable to create order due to a duplicate reference.") from exc
+
+        # Automatic approval runs only after the order draft is durably committed.
+        # Insufficient stock or concurrent conflicts leave the order pending for manual review.
+        from app.services.approval_service import ApprovalService
+
+        ApprovalService.try_auto_approve_order(db, actor.business_id, order.id)
 
         saved = OrderRepository.get_order_by_id(db, actor.business_id, order.id)
         if saved is None:

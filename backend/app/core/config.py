@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     supabase_anon_key: str | None = None
     supabase_jwt_secret: str | None = None
     groq_api_key: str | None = None
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
     groq_timeout_seconds: int = Field(default=25, ge=5, le=120)
     assistant_max_tool_calls: int = Field(default=5, ge=1, le=10)
     assistant_max_history_messages: int = Field(default=20, ge=2, le=50)

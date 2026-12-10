@@ -14,8 +14,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { MarkdownMessage } from "@/components/assistant/markdown-message";
 import {
   deleteAssistantConversation,
+  confirmInventoryAction,
+  cancelInventoryAction,
   getAssistantConversation,
   listAssistantConversations,
   sendAssistantChat,
@@ -43,6 +46,7 @@ export default function AiAssistantPage() {
   const [sending, setSending] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const nextTempIdRef = useRef(0);
 
@@ -53,9 +57,14 @@ export default function AiAssistantPage() {
         setConversations(list);
         setHistoryLoading(false);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!controller.signal.aborted) {
           setHistoryLoading(false);
+          setError(
+            err instanceof ApiError
+              ? err.message
+              : "Unable to load AI conversation history."
+          );
         }
       });
     return () => controller.abort();
@@ -104,6 +113,44 @@ export default function AiAssistantPage() {
       setError(
         err instanceof ApiError ? err.message : "Unable to clear conversation."
       );
+    }
+  }
+
+  async function handleConfirmAction(actionId: string) {
+    setActionLoading(actionId);
+    setError(null);
+    try {
+      const result = await confirmInventoryAction(actionId);
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.pending_action?.id === actionId
+            ? { ...msg, pending_action: result.action }
+            : msg
+        )
+      );
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? err.message : "Unable to confirm stock update.");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function handleCancelAction(actionId: string) {
+    setActionLoading(actionId);
+    setError(null);
+    try {
+      const result = await cancelInventoryAction(actionId);
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.pending_action?.id === actionId
+            ? { ...msg, pending_action: result.action }
+            : msg
+        )
+      );
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? err.message : "Unable to cancel stock update.");
+    } finally {
+      setActionLoading(null);
     }
   }
 
@@ -273,7 +320,11 @@ export default function AiAssistantPage() {
                           : "border border-[#EAEAEA] bg-[#F8F8F8] text-[#242424]"
                       }`}
                     >
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      {msg.role === "assistant" ? (
+                        <MarkdownMessage content={msg.content} />
+                      ) : (
+                        <p className="whitespace-pre-wrap">{msg.content}</p>
+                      )}
                       {msg.role === "assistant" && msg.tools_used.length > 0 ? (
                         <div className="mt-2 flex flex-wrap gap-1 border-t border-[#EAEAEA] pt-2">
                           {msg.tools_used.map((tool) => (
@@ -281,6 +332,54 @@ export default function AiAssistantPage() {
                               {tool}
                             </Badge>
                           ))}
+                        </div>
+                      ) : null}
+                      {msg.pending_action ? (
+                        <div className="mt-3 rounded-md border border-[#EAEAEA] bg-white p-3 text-[#242424]">
+                          <div className="text-xs font-semibold">Inventory Update</div>
+                          <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                            <dt className="text-[#737373]">Product</dt>
+                            <dd>{msg.pending_action.product_name}</dd>
+                            <dt className="text-[#737373]">SKU</dt>
+                            <dd className="font-mono">{msg.pending_action.sku}</dd>
+                            <dt className="text-[#737373]">Operation</dt>
+                            <dd>Stock In</dd>
+                            <dt className="text-[#737373]">Quantity</dt>
+                            <dd>{msg.pending_action.quantity} {msg.pending_action.unit}</dd>
+                            <dt className="text-[#737373]">Current stock</dt>
+                            <dd>{msg.pending_action.current_stock}</dd>
+                            <dt className="text-[#737373]">Expected stock</dt>
+                            <dd>{msg.pending_action.expected_stock}</dd>
+                          </dl>
+                          {msg.pending_action.status === "pending" ? (
+                            <div className="mt-3 flex gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={actionLoading === msg.pending_action.id}
+                                onClick={() => void handleConfirmAction(msg.pending_action!.id)}
+                              >
+                                Confirm Stock Update
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={actionLoading === msg.pending_action.id}
+                                onClick={() => void handleCancelAction(msg.pending_action!.id)}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <p className="mt-3 text-xs font-medium text-[#737373]">
+                              {msg.pending_action.status === "confirmed"
+                                ? "Stock update completed."
+                                : msg.pending_action.status === "cancelled"
+                                  ? "Stock update cancelled."
+                                  : "This stock update has expired."}
+                            </p>
+                          )}
                         </div>
                       ) : null}
                     </div>

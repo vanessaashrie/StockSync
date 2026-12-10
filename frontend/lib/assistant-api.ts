@@ -5,6 +5,7 @@ import type {
   AssistantChatResponse,
   AssistantConversationDetail,
   AssistantConversationSummary,
+  AssistantPendingAction,
 } from "@/types/assistant";
 
 function getAuthHeaders(): HeadersInit {
@@ -101,4 +102,30 @@ export async function deleteAssistantConversation(
     }
   );
   return handleResponse<void>(response);
+}
+
+export async function confirmInventoryAction(
+  actionId: string
+): Promise<{ action: AssistantPendingAction }> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/assistant/pending-actions/${actionId}/confirm`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+    }
+  );
+  return handleResponse<{ action: AssistantPendingAction }>(response);
+}
+
+export async function cancelInventoryAction(
+  actionId: string
+): Promise<{ action: AssistantPendingAction }> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/assistant/pending-actions/${actionId}/cancel`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+    }
+  );
+  return handleResponse<{ action: AssistantPendingAction }>(response);
 }

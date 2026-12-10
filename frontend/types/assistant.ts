@@ -1,10 +1,25 @@
 export type AssistantRole = "user" | "assistant";
 
+export interface AssistantPendingAction {
+  id: string;
+  product_id: string;
+  product_name: string;
+  sku: string;
+  unit: string;
+  operation: "stock_in";
+  quantity: number;
+  current_stock: number;
+  expected_stock: number;
+  status: "pending" | "confirmed" | "cancelled" | "expired";
+  expires_at: string;
+}
+
 export interface AssistantMessage {
   id: string;
   role: AssistantRole;
   content: string;
   tools_used: string[];
+  pending_action?: AssistantPendingAction | null;
   created_at: string;
 }
 

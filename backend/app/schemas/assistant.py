@@ -6,6 +6,8 @@ import uuid
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.assistant_pending_action import AssistantPendingActionResponse
+
 AssistantRole = Literal["user", "assistant"]
 
 
@@ -31,6 +33,7 @@ class AssistantMessageResponse(BaseModel):
     role: AssistantRole
     content: str
     tools_used: list[str] = Field(default_factory=list)
+    pending_action: AssistantPendingActionResponse | None = None
     created_at: datetime
 
 

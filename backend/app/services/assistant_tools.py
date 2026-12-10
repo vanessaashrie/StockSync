@@ -1,15 +1,16 @@
 """Controlled, read-only, tenant-scoped backend tools for the StockSync AI Assistant."""
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 import re
 from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError as PydanticValidationError
-from sqlalchemy import asc, select
+from sqlalchemy import asc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BusinessValidationError
 from app.models.business_user import BusinessUser
+from app.models.assistant_pending_action import AssistantPendingAction
 from app.models.product import Product
 from app.repositories.inventory_repository import InventoryRepository
 from app.repositories.retailer_repository import RetailerRepository
@@ -62,6 +63,12 @@ class TopProductsToolArgs(_StrictToolArgs):
     date_to: date | None = None
     sort_by: Literal["revenue", "quantity"] = "revenue"
     limit: int = Field(default=5, ge=1, le=20)
+
+
+class PrepareStockInToolArgs(_StrictToolArgs):
+    product_query: str = Field(min_length=1, max_length=200)
+    quantity: int = Field(gt=0, le=100000)
+    unit: str | None = Field(default=None, min_length=1, max_length=32)
 
 
 def _tool_get_sales_summary(
@@ -248,6 +255,107 @@ def _tool_get_delivery_summary(
     }
 
 
+def _tool_prepare_stock_in(
+    db: Session,
+    actor: BusinessUser,
+    args: PrepareStockInToolArgs,
+) -> dict[str, Any]:
+    query = args.product_query.strip()
+    exact_sku = db.execute(
+        select(Product).where(
+            Product.business_id == actor.business_id,
+            Product.is_active.is_(True),
+            func.lower(Product.sku) == query.lower(),
+        )
+    ).scalars().all()
+    exact_name = db.execute(
+        select(Product).where(
+            Product.business_id == actor.business_id,
+            Product.is_active.is_(True),
+            func.lower(Product.name) == query.lower(),
+        )
+    ).scalars().all()
+
+    matches = exact_sku or exact_name
+    if not matches:
+        pattern = f"%{query}%"
+        matches = list(
+            db.execute(
+                select(Product)
+                .where(
+                    Product.business_id == actor.business_id,
+                    Product.is_active.is_(True),
+                    or_(Product.name.ilike(pattern), Product.sku.ilike(pattern)),
+                )
+                .limit(5)
+            )
+            .scalars()
+            .all()
+        )
+
+    if len(matches) == 0:
+        return {"error": f"Product '{sanitize_untrusted_text(query, 200)}' was not found in your inventory."}
+    if len(matches) > 1:
+        return {
+            "error": "Multiple products match. Please choose one.",
+            "options": [
+                {"product_id": str(p.id), "name": sanitize_untrusted_text(p.name), "sku": p.sku}
+                for p in matches
+            ],
+        }
+
+    product = matches[0]
+    if args.unit:
+        if args.unit.strip().lower() != product.unit.strip().lower():
+            return {
+                "error": (
+                    f"The catalog unit for '{product.name}' is '{product.unit}', "
+                    f"not '{args.unit.strip()}'."
+                )
+            }
+
+    previous = list(
+        db.execute(
+            select(AssistantPendingAction).where(
+                AssistantPendingAction.business_id == actor.business_id,
+                AssistantPendingAction.business_user_id == actor.id,
+                AssistantPendingAction.status == "pending",
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for action in previous:
+        action.status = "cancelled"
+
+    pending = AssistantPendingAction(
+        business_id=actor.business_id,
+        business_user_id=actor.id,
+        product_id=product.id,
+        operation="stock_in",
+        quantity=args.quantity,
+        status="pending",
+        expires_at=datetime.now(UTC) + timedelta(minutes=10),
+    )
+    db.add(pending)
+    db.flush()
+
+    return {
+        "pending_action": True,
+        "action_id": str(pending.id),
+        "product_id": str(product.id),
+        "product_name": sanitize_untrusted_text(product.name),
+        "sku": sanitize_untrusted_text(product.sku, 64),
+        "unit": sanitize_untrusted_text(product.unit, 32),
+        "operation": "stock_in",
+        "quantity": args.quantity,
+        "current_stock": product.stock_quantity,
+        "expected_stock": product.stock_quantity + args.quantity,
+        "expires_at": pending.expires_at.isoformat(),
+        "confirmation_required": True,
+    }
+
+
 ToolHandler = Callable[[Session, BusinessUser, Any], dict[str, Any]]
 
 ALLOWED_ASSISTANT_TOOLS: dict[str, tuple[type[BaseModel], ToolHandler, str]] = {
@@ -290,6 +398,11 @@ ALLOWED_ASSISTANT_TOOLS: dict[str, tuple[type[BaseModel], ToolHandler, str]] = {
         DateRangeToolArgs,
         _tool_get_delivery_summary,
         "Get delivery counts (scheduled, dispatched, delivered, failed) and success rate.",
+    ),
+    "prepare_inventory_stock_in": (
+        PrepareStockInToolArgs,
+        _tool_prepare_stock_in,
+        "Prepare an explicit-confirmation stock-in action for a matching active product in the authenticated business. Never execute the stock change.",
     ),
 }
 

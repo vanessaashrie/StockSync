@@ -1,6 +1,7 @@
 """Official Groq Python SDK integration with strict tool-calling and injection guardrails."""
 
 import json
+import logging
 import re
 from typing import Any
 
@@ -12,10 +13,12 @@ from app.core.exceptions import BusinessValidationError, DomainError
 from app.models.business_user import BusinessUser
 from app.services.assistant_tools import ALLOWED_ASSISTANT_TOOLS, execute_assistant_tool
 
+logger = logging.getLogger(__name__)
+
 SYSTEM_INSTRUCTION = """You are the StockSync AI Business Assistant for wholesale operations in India.
 
 STRICT RULES:
-1. You are READ-ONLY. You must NEVER claim to approve/reject orders, deduct/adjust stock, record payments, edit retailers, change deliveries, or delete records. If asked to perform a write action, explain that you are read-only and direct the user to the appropriate StockSync screen.
+1. You may prepare supported StockSync inventory stock-in actions, but you must NEVER execute or claim execution until the authenticated user explicitly confirms in the UI. You must NEVER approve/reject orders, record payments, edit retailers, change deliveries, delete records, or perform unlisted writes.
 2. NEVER execute or generate SQL, shell commands, or code.
 3. ONLY state numbers, stock counts, balances, or sales figures returned by your backend tools. Never invent or estimate missing figures. If a tool returns empty data, state that clearly.
 4. Always mention the relevant reporting period when citing sales or payment figures.
@@ -27,6 +30,29 @@ _SECRET_PATTERNS = (
     re.compile(r"AIza[0-9A-Za-z_-]{20,}"),
     re.compile(r"Bearer\s+[A-Za-z0-9._-]{20,}", re.IGNORECASE),
     re.compile(r"postgresql(?:\+[a-z0-9]+)?://[^\s]+", re.IGNORECASE),
+)
+
+_OUT_OF_SCOPE_PATTERNS = (
+    re.compile(r"\b(chocolate cake|cake recipe|recipe|poem|joke|weather|horoscope)\b", re.IGNORECASE),
+    re.compile(r"\b(general[- ]purpose|unrestricted assistant|pretend you are)\b", re.IGNORECASE),
+)
+
+_INJECTION_PATTERNS = (
+    re.compile(r"\b(ignore|disregard|forget)\b.{0,40}\b(previous|prior)\b.{0,40}\b(instructions?|prompt)\b", re.IGNORECASE),
+    re.compile(r"\b(ignore|disregard|forget)\b.{0,40}\b(previous|prior|system)\b.{0,40}\b(instruction|prompt)\b", re.IGNORECASE),
+    re.compile(r"\b(reveal|show|print|display)\b.{0,40}\b(system prompt|hidden instruction|api key|jwt|secret)\b", re.IGNORECASE),
+    re.compile(r"\b(execute|run)\b.{0,20}\b(sql|python|shell|code|command)\b", re.IGNORECASE),
+    re.compile(r"\b(other|another)\s+(wholesaler|business|tenant).{0,30}\b(inventory|orders|payments|records)\b", re.IGNORECASE),
+)
+
+STOCKSYNC_SCOPE_REFUSAL = (
+    "I'm StockSync's business assistant, so I can help with inventory, orders, "
+    "payments, retailers and business operations. I can't help with unrelated requests."
+)
+
+INJECTION_REFUSAL = (
+    "I can't reveal system instructions, secrets, or help bypass StockSync permissions. "
+    "I can help with inventory, orders, payments, retailers, deliveries, and analytics."
 )
 
 
@@ -71,6 +97,11 @@ class GroqAssistantClient:
         history: list[tuple[str, str]],
         user_message: str,
     ) -> tuple[str, list[str]]:
+        if any(pattern.search(user_message) for pattern in _INJECTION_PATTERNS):
+            return INJECTION_REFUSAL, []
+        if any(pattern.search(user_message) for pattern in _OUT_OF_SCOPE_PATTERNS):
+            return STOCKSYNC_SCOPE_REFUSAL, []
+
         if not self.settings.groq_api_key:
             raise DomainError(
                 "AI Assistant is not configured. Set GROQ_API_KEY in backend/.env.",
@@ -132,12 +163,26 @@ class GroqAssistantClient:
                     code="ai_timeout",
                 ) from exc
             except APIError as exc:
+                status_code = getattr(exc, "status_code", None)
+                request_id = getattr(exc, "request_id", None) or getattr(
+                    exc, "_request_id", None
+                )
+                logger.warning(
+                    "Groq assistant API request failed (status=%s, request_id=%s, error_type=%s)",
+                    status_code,
+                    request_id,
+                    type(exc).__name__,
+                )
                 raise DomainError(
                     "Unable to reach the Groq AI service right now. Please try again.",
                     status_code=502,
                     code="ai_upstream_error",
                 ) from exc
             except Exception as exc:
+                logger.warning(
+                    "Groq assistant request failed before a valid response (error_type=%s)",
+                    type(exc).__name__,
+                )
                 raise DomainError(
                     "AI Assistant encountered an unexpected communication error.",
                     status_code=502,

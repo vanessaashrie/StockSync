@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.schemas.order import OrderRetailerSummary, OrderSource, OrderStatus
 
 ApprovalAction = Literal["approved", "rejected"]
+ApprovalSource = Literal["manual", "automatic"]
 ApprovalStatusFilter = Literal["pending_approval", "confirmed", "rejected", "all"]
 ApprovalSortField = Literal["created_at", "order_number", "total_amount", "requested_delivery_date"]
 SortOrder = Literal["asc", "desc"]
@@ -22,6 +23,7 @@ class OrderApprovalAuditResponse(BaseModel):
     id: uuid.UUID
     order_id: uuid.UUID
     action: ApprovalAction
+    approval_source: ApprovalSource
     reason: str | None
     order_total_snapshot: Decimal
     performed_by_user_id: uuid.UUID | None

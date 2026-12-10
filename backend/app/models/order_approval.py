@@ -18,6 +18,10 @@ class OrderApproval(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Bas
         UniqueConstraint("order_id", name="order_id"),
         CheckConstraint("action IN ('approved', 'rejected')", name="valid_action"),
         CheckConstraint(
+            "approval_source IN ('manual', 'automatic')",
+            name="valid_approval_source",
+        ),
+        CheckConstraint(
             "order_total_snapshot >= 0", name="order_total_snapshot_non_negative"
         ),
         Index(
@@ -40,6 +44,9 @@ class OrderApproval(UUIDPrimaryKeyMixin, BusinessOwnedMixin, TimestampMixin, Bas
         index=True,
     )
     action: Mapped[str] = mapped_column(String(32), nullable=False)
+    approval_source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="manual"
+    )
     reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     order_total_snapshot: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 

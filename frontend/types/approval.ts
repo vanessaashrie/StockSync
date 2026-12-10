@@ -1,6 +1,7 @@
 import type { OrderRetailerSummary, OrderSource, OrderStatus } from "@/types/order";
 
 export type ApprovalAction = "approved" | "rejected";
+export type ApprovalSource = "manual" | "automatic";
 export type ApprovalStatusFilter = "pending_approval" | "confirmed" | "rejected" | "all";
 export type ApprovalSortField =
   | "created_at"
@@ -14,6 +15,7 @@ export interface OrderApprovalAudit {
   id: string;
   order_id: string;
   action: ApprovalAction;
+  approval_source: ApprovalSource;
   reason: string | null;
   order_total_snapshot: string;
   performed_by_user_id: string | null;

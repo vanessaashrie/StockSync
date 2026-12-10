@@ -122,6 +122,7 @@ class OrderApprovalSummary(BaseModel):
 
     id: uuid.UUID
     action: Literal["approved", "rejected"]
+    approval_source: Literal["manual", "automatic"]
     reason: str | None
     order_total_snapshot: Decimal
     performed_by_user_id: uuid.UUID | None

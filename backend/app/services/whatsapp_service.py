@@ -306,6 +306,17 @@ class WhatsAppService:
         log_entry.order_id = order.id
         db.commit()
 
+        from app.services.approval_service import ApprovalService
+
+        auto_decision = ApprovalService.try_auto_approve_order(
+            db,
+            business_id,
+            order.id,
+        )
+        if auto_decision is not None:
+            log_entry.processing_status = "order_created"
+            db.commit()
+
         logger.info(
             "Processed WhatsApp message wa_message_id=%s business_id=%s order_id=%s simulated=%s",
             wa_message_id,

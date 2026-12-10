@@ -1,6 +1,7 @@
 """ORM model registry imported by Alembic and application startup."""
 
 from app.models.assistant import AssistantConversation, AssistantMessage
+from app.models.assistant_pending_action import AssistantPendingAction
 from app.models.business import Business
 from app.models.business_user import BusinessUser
 from app.models.delivery import Delivery
@@ -26,4 +27,5 @@ __all__ = [
     "AssistantConversation",
     "AssistantMessage",
     "WhatsAppMessage",
+    "AssistantPendingAction",
 ]

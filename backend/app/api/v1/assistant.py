@@ -18,6 +18,7 @@ from app.schemas.assistant import (
     AssistantConversationDetail,
     AssistantConversationSummary,
 )
+from app.schemas.assistant_pending_action import AssistantPendingActionDecisionResponse
 from app.services.assistant_service import AssistantService
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -68,3 +69,27 @@ def delete_conversation(
     """Delete/clear a conversation belonging to the authenticated user."""
     AssistantService.delete_conversation(db, actor, conversation_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/pending-actions/{action_id}/confirm",
+    response_model=AssistantPendingActionDecisionResponse,
+)
+def confirm_pending_action(
+    action_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: BusinessUser = Depends(get_current_business_user),
+) -> AssistantPendingActionDecisionResponse:
+    return AssistantService.confirm_pending_action(db, actor, action_id)
+
+
+@router.post(
+    "/pending-actions/{action_id}/cancel",
+    response_model=AssistantPendingActionDecisionResponse,
+)
+def cancel_pending_action(
+    action_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: BusinessUser = Depends(get_current_business_user),
+) -> AssistantPendingActionDecisionResponse:
+    return AssistantService.cancel_pending_action(db, actor, action_id)

@@ -6,9 +6,11 @@ import uuid
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.core.exceptions import BusinessValidationError, ConflictError, NotFoundError
 from app.models.business_user import BusinessUser
+from app.models.business import Business
 from app.models.inventory_movement import InventoryMovement
 from app.models.order import Order
 from app.models.order_approval import OrderApproval
@@ -46,6 +48,7 @@ def _to_audit_response(approval: OrderApproval) -> OrderApprovalAuditResponse:
         id=approval.id,
         order_id=approval.order_id,
         action=approval.action,  # type: ignore[arg-type]
+        approval_source=approval.approval_source,  # type: ignore[arg-type]
         reason=approval.reason,
         order_total_snapshot=Decimal(str(approval.order_total_snapshot)).quantize(Decimal("0.01")),
         performed_by_user_id=approval.performed_by_user_id,
@@ -197,10 +200,22 @@ class ApprovalService:
 
     @staticmethod
     def approve_order(
-        db: Session, actor: BusinessUser, order_id: uuid.UUID
+        db: Session,
+        actor: BusinessUser | None,
+        order_id: uuid.UUID,
+        *,
+        approval_source: str = "manual",
+        business_id: uuid.UUID | None = None,
     ) -> ApprovalDecisionResponse:
         # Step 3 & 4: Fetch and row-lock the order scoped to actor's business
-        order = ApprovalRepository.get_order_locked(db, actor.business_id, order_id)
+        scoped_business_id = business_id or (actor.business_id if actor is not None else None)
+        if scoped_business_id is None:
+            raise NotFoundError("Business context is required.")
+        order = ApprovalRepository.get_order_locked(
+            db,
+            scoped_business_id,
+            order_id,
+        )
         if order is None:
             raise NotFoundError("Order not found.")
 
@@ -213,13 +228,15 @@ class ApprovalService:
         if not order.items:
             raise BusinessValidationError("Cannot approve an order with no line items.")
 
-        if ApprovalRepository.has_order_deduction_movements(db, actor.business_id, order.id):
+        business_id = actor.business_id if actor is not None else order.business_id
+
+        if ApprovalRepository.has_order_deduction_movements(db, business_id, order.id):
             raise ConflictError("Inventory deductions have already been recorded for this order.")
 
         # Step 3 (products): Lock all referenced products in deterministic ID order
         product_ids = [item.product_id for item in order.items]
         products_map = ApprovalRepository.get_products_locked(
-            db, actor.business_id, product_ids
+            db, business_id, product_ids
         )
 
         # Step 6 & 7: Recheck current stock for EVERY item before mutating anything
@@ -245,9 +262,9 @@ class ApprovalService:
 
             db.add(
                 InventoryMovement(
-                    business_id=actor.business_id,
+                    business_id=business_id,
                     product_id=product.id,
-                    performed_by_user_id=actor.id,
+                    performed_by_user_id=actor.id if actor is not None else None,
                     movement_type="order_deduction",
                     quantity=item.quantity,
                     previous_stock=previous_stock,
@@ -262,14 +279,15 @@ class ApprovalService:
         # Step 10 & 11: Record approval audit + update order status to confirmed
         now = datetime.now(UTC)
         order.status = "confirmed"
-        order.approved_by_user_id = actor.id
+        order.approved_by_user_id = actor.id if actor is not None else None
         order.approved_at = now
 
         approval = OrderApproval(
-            business_id=actor.business_id,
+            business_id=business_id,
             order_id=order.id,
-            performed_by_user_id=actor.id,
+            performed_by_user_id=actor.id if actor is not None else None,
             action="approved",
+            approval_source=approval_source,
             reason=None,
             order_total_snapshot=Decimal(str(order.total_amount)).quantize(Decimal("0.01")),
         )
@@ -299,6 +317,40 @@ class ApprovalService:
             approval=_to_audit_response(approval),
             movements_created=movements_created,
         )
+
+    @staticmethod
+    def try_auto_approve_order(
+        db: Session,
+        business_id: uuid.UUID,
+        order_id: uuid.UUID,
+    ) -> ApprovalDecisionResponse | None:
+        """Approve an eligible order through the existing locked approval transaction."""
+        business = db.execute(
+            select(Business).where(Business.id == business_id, Business.is_active.is_(True))
+        ).scalar_one_or_none()
+        if business is None or not business.auto_approval_enabled:
+            return None
+
+        order = ApprovalRepository.get_order_for_review(db, business_id, order_id)
+        if order is None:
+            return None
+
+        total = Decimal(str(order.total_amount)).quantize(Decimal("0.01"))
+        limit = Decimal(str(business.auto_approval_limit)).quantize(Decimal("0.01"))
+        if total > limit:
+            return None
+
+        try:
+            return ApprovalService.approve_order(
+                db,
+                None,
+                order_id,
+                approval_source="automatic",
+                business_id=business_id,
+            )
+        except (BusinessValidationError, ConflictError):
+            db.rollback()
+            return None
 
     @staticmethod
     def reject_order(
