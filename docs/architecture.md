@@ -1,50 +1,97 @@
-# StockSync Architecture (Milestone 1)
+# StockSync Architecture
 
-## 1. Architectural Style
-StockSync is built as a **modular monolith** with clear separation between:
-- **Frontend (`frontend/`)**: Next.js (App Router, TypeScript, Tailwind CSS, shadcn/ui, Lucide, Recharts) deployed on Vercel.
-- **Backend (`backend/app/`)**: Python FastAPI modular monolith using Pydantic v2, SQLAlchemy 2.0, and Alembic deployed on Render.
-- **Database & Auth**: Supabase PostgreSQL + Supabase Auth, with Supabase Row Level Security (RLS) acting as defense in depth.
+StockSync is a multi-tenant modular monolith. This document records the current
+architecture; local setup, API details, workflows, and deployment guidance live
+in the [repository README](../README.md).
 
-## 2. Multi-Tenancy & Security Boundaries
-- Every business-owned table (`business_users`, `products`, `retailers`, `orders`, `order_items`) stores a non-null, indexed `business_id` foreign key to `businesses.id`.
-- **Never trust frontend `business_id` values.** Starting in Milestone 2, backend endpoints will extract the authenticated user ID from the Supabase JWT and resolve active `business_id` membership from `business_users`.
-- `supabase/migrations/20261209000001_rls_foundation.sql` provides database-level RLS policies as a second safety net.
+## Components
 
-## 3. Core Business Rules
-### Human-in-the-Loop Order Approval
-1. Retailer sends an order (e.g. via WhatsApp).
-2. Gemini extracts structured product/quantity intent (validated by Pydantic).
-3. Backend matches actual catalog SKUs, validates prices/stock, and computes totals server-side.
-4. Order is created in `pending_approval` status—**AI never approves orders or deducts stock**.
-5. Wholesaler reviews, edits, approves, or rejects the order from the dashboard.
-6. On approval, the backend re-validates stock and daily delivery capacity inside a single database transaction and deducts stock atomically.
+- **Frontend (`frontend/`)**: Next.js App Router, React, TypeScript, and
+  Tailwind CSS. Supabase Auth manages browser sessions; frontend API clients
+  call the FastAPI service with the user's access token.
+- **Backend (`backend/app/`)**: FastAPI routes, Pydantic schemas, authentication
+  dependencies, domain services, repositories, SQLAlchemy models, and external
+  integrations.
+- **Persistence**: PostgreSQL via SQLAlchemy, with Alembic migrations.
+  Supabase Auth provides user identity; Supabase RLS provides additional
+  database-level tenant isolation.
+- **External services**: Groq for assistant/tool-call and message-extraction
+  workflows; Meta WhatsApp Cloud API for inbound webhook messages.
 
-### Inventory Reliability
-- Database `CHECK` constraints forbid negative `stock_quantity`, negative `unit_price`, and non-positive `order_items.quantity`.
-- `order_items` persists `product_name_snapshot`, `sku_snapshot`, and `unit_price` so later catalog changes do not alter past orders.
-- `orders` enforces a unique `(business_id, source_message_id)` constraint to support webhook idempotency.
+The request path is:
 
-### AI Prompt-Injection Protection
-- External messages, spreadsheets, and retrieved business records are treated as untrusted data.
-- AI capabilities are restricted to explicitly typed Pydantic tools; arbitrary SQL execution is never exposed.
-- All state transitions and tenant checks live in deterministic backend services.
+```text
+Next.js -> versioned FastAPI route -> verified membership
+         -> domain service -> tenant-scoped repository -> PostgreSQL
+```
 
-## 4. Initial Schema & Later-Milestone Tables
-### Milestone 1 Tables (Implemented)
-- `businesses`: Wholesaler tenant configuration (`currency`, `daily_delivery_capacity`, WhatsApp Phone Number ID).
-- `business_users`: Maps Supabase `auth_user_id` to a business and role (`owner`, `manager`, `staff`).
-- `products`: SKU catalog, unit pricing (`NUMERIC(12,2)`), stock quantity, and reorder threshold.
-- `retailers`: Customer directory, WhatsApp IDs, credit limit, and outstanding balance.
-- `orders`: Order header, lifecycle status, source (`whatsapp`/`dashboard`/`ai_assistant`), backend totals, and approval audit metadata.
-- `order_items`: Line items with historical price/SKU snapshots.
+## Multi-tenancy and security boundaries
 
-### Planned Tables (Later Milestones)
-- `inventory_movements` (Milestone 2/3): Immutable stock ledger (`restock`, `order_deduction`, `manual_adjustment`, `return`) referencing `order_id` to prevent duplicate deductions.
-- `payments` (Milestone 4): Payment receipts (`upi`, `cash`, `bank_transfer`) linked to retailers and orders.
-- `whatsapp_messages` / `webhook_events` (Milestone 3): Raw inbound/outbound message log and idempotency tracking.
-- `deliveries` (Milestone 3): Delivery scheduling slots and dispatch status.
-- `import_jobs` (Milestone 2/3): CSV/Excel column mapping, validation preview, and duplicate-detection audit logs for wholesaler onboarding.
+Authenticated business APIs resolve the user's active membership from the
+verified Supabase JWT and `business_users` record. Services receive the resulting
+business context; clients must not select or override tenant identity by
+submitting a `business_id`. Repository queries and RLS policies both constrain
+business-owned data.
 
-## 5. Flexible Data Onboarding Roadmap
-Wholesalers using spreadsheets will be able to upload CSV or Excel files, map columns to StockSync `products` and `retailers` fields, inspect validation errors (missing required columns, negative prices/stock, duplicate SKUs or phone numbers) in a preview table, and commit clean rows transactionally.
+Authentication supports Supabase JWT signing configurations using HS256 or
+ES256/JWKS. Database access remains in backend repositories; the frontend
+receives only browser-safe Supabase configuration. Do not expose service-role
+keys, database URLs, or provider secrets to browser code.
+
+## Domain workflows and consistency
+
+- Products, retailers, orders, line items, inventory movements, payments,
+  deliveries, business settings, assistant conversations/actions, and WhatsApp
+  processing are represented in backend models and services.
+- Orders are priced using backend catalog data. Order line items preserve name,
+  SKU, and unit-price snapshots.
+- Approval rechecks stock in a transaction, updates order state, records
+  inventory movements and approval audit details, and creates the related
+  delivery. Pending/rejected orders do not deduct stock.
+- Manual stock changes use the inventory service and movement ledger.
+- Automatic order approval is configurable for a business and disabled by
+  default; qualifying orders reuse the approval transaction and stock checks.
+- WhatsApp webhook events are validated and deduplicated to avoid processing a
+  provider message more than once.
+
+## AI tool boundary
+
+The assistant uses Groq for language-model responses. Model tool calls are
+restricted to explicitly registered backend tools with validated arguments.
+Tools use the authenticated user's business context rather than trusting tenant
+IDs from model output. The model has no direct SQL or database credentials.
+
+AI-prepared stock-in actions are persisted server-side, bound to the current
+business and user, expire, and require a separate confirmation or cancellation
+request. Confirmation executes through the inventory domain service, which
+records the movement. A generated response alone does not perform a mutation.
+
+## Schema and migrations
+
+The SQLAlchemy models and Alembic revisions in `backend/` define application
+schema and its evolution. SQL policies under `supabase/migrations/` define
+additional RLS controls and are applied separately. Review both layers when
+adding business-owned data: include tenant ownership, repository scoping,
+constraints/indexes as appropriate, and a policy consistent with access rules.
+
+Principal domain areas include:
+
+- Businesses, business users, roles, and operational settings.
+- Products, inventory movement history, and stock thresholds.
+- Retailers, orders, order items, approval history, and deliveries.
+- Payments and analytics queries.
+- Assistant conversations and expiring pending actions.
+- WhatsApp provider/business configuration and message idempotency.
+
+## Extension principles
+
+When adding a workflow:
+
+1. Keep input validation in schemas and API boundaries.
+2. Put business rules and multi-row transactions in domain services.
+3. Keep database access in repositories and consistently scope by business.
+4. Preserve audit/movement history for state changes.
+5. Treat external content and model output as untrusted.
+6. Require explicit confirmation for consequential AI-proposed mutations.
+7. Cover behavior with focused backend/frontend tests and update the
+   [repository README](../README.md) when user-facing setup or workflows change.
