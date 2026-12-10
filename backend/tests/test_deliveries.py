@@ -5,11 +5,13 @@ from datetime import date, timedelta
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
+from sqlalchemy.dialects import postgresql
 
 from app.core.exceptions import ConflictError
 from app.main import app
 from app.models import Delivery, InventoryMovement, Order, OrderApproval, Product, Retailer
+from app.repositories.delivery_repository import DeliveryRepository
 from app.services.approval_service import ApprovalService
 from app.services.delivery_service import DeliveryService
 from tests.test_health import create_sqlite_test_session_factory
@@ -330,3 +332,73 @@ def test_approval_rolls_back_when_delivery_creation_fails(
         assert (
             verify_db.execute(select(func.count()).select_from(Delivery)).scalar_one() == 0
         )
+
+
+def test_get_delivery_locked_avoids_outer_join_with_for_update() -> None:
+    """Regression test: get_delivery_locked must never combine LEFT OUTER JOIN with FOR UPDATE (PostgreSQL 500)."""
+    session_factory = create_sqlite_test_session_factory()
+    user_a, user_b = _seed_two_businesses(session_factory)
+    ids = _seed_catalog_and_retailers(
+        session_factory, user_a.business_id, user_b.business_id
+    )
+    token_a = _make_token(user_a.auth_user_id)
+    _with_test_overrides(session_factory)
+
+    try:
+        created = asyncio.run(
+            _request(
+                "POST",
+                "/api/v1/orders",
+                token=token_a,
+                json={
+                    "retailer_id": str(ids["ret_a1"]),
+                    "items": [{"product_id": str(ids["prod_a1"]), "quantity": 1}],
+                },
+            )
+        )
+        assert created.status_code == 201
+        order_id = created.json()["id"]
+
+        approved = asyncio.run(
+            _request("POST", f"/api/v1/approvals/orders/{order_id}/approve", token=token_a)
+        )
+        assert approved.status_code == 200
+
+        with session_factory() as db:
+            delivery = db.execute(
+                select(Delivery).where(Delivery.order_id == uuid.UUID(order_id))
+            ).scalar_one()
+            delivery_id = delivery.id
+
+        executed_sql: list[str] = []
+        engine = session_factory.kw["bind"]
+
+        def _capture_sql(_conn, _cursor, statement, _params, _ctx, _executemany):
+            executed_sql.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _capture_sql)
+        try:
+            with session_factory() as db:
+                locked = DeliveryRepository.get_delivery_locked(
+                    db, user_a.business_id, delivery_id
+                )
+                assert locked is not None
+                assert locked.order.id == uuid.UUID(order_id)
+                assert len(locked.order.items) == 1
+        finally:
+            event.remove(engine, "before_cursor_execute", _capture_sql)
+
+        for stmt in executed_sql:
+            upper = stmt.upper()
+            assert not ("LEFT OUTER JOIN" in upper and "FOR UPDATE" in upper)
+
+        pg_sql = str(
+            select(Delivery)
+            .where(Delivery.id == delivery_id, Delivery.business_id == user_a.business_id)
+            .with_for_update()
+            .compile(dialect=postgresql.dialect())
+        )
+        assert "FOR UPDATE" in pg_sql
+        assert "LEFT OUTER JOIN" not in pg_sql
+    finally:
+        app.dependency_overrides.clear()

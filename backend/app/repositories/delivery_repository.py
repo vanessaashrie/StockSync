@@ -128,7 +128,7 @@ class DeliveryRepository:
     ) -> Delivery | None:
         return db.execute(
             select(Delivery)
-            .options(joinedload(Delivery.order).selectinload(Order.items))
+            .options(selectinload(Delivery.order).selectinload(Order.items))
             .where(Delivery.id == delivery_id, Delivery.business_id == business_id)
             .with_for_update()
         ).scalar_one_or_none()
