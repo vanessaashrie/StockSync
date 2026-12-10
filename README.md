@@ -16,6 +16,7 @@ updates for explicit confirmation.
 ## Table of contents
 
 - [Status and capabilities](#status-and-capabilities)
+- [Product screenshots](#product-screenshots)
 - [Architecture](#architecture)
 - [Repository layout](#repository-layout)
 - [Requirements](#requirements)
@@ -51,6 +52,47 @@ The repository currently implements:
 Some screens and workflows may still have non-live overview placeholders. Check
 the relevant page and API module when relying on a specific metric or workflow.
 There is **no demo data seeding script** in this repository at this time.
+
+## Product screenshots
+
+These screenshots illustrate the StockSync dashboard and workflows. Displayed
+orders, businesses, and analytics values are sample application data; they are
+not a promise of live data or production availability.
+
+### Operations overview
+
+The overview brings together operational status, approval queue, stock alerts,
+and shortcuts to common tasks.
+
+![StockSync operations overview dashboard](docs/screenshots/overview-dashboard.jpeg)
+
+### AI Business Assistant
+
+The assistant provides conversation sessions and suggested business questions
+grounded in the authenticated business's data.
+
+![StockSync AI Business Assistant with conversation sessions](docs/screenshots/ai-assistant-sessions.jpeg)
+
+The assistant is scoped to StockSync operations and refuses unrelated requests.
+Business data is accessed through bounded tools rather than arbitrary database
+queries.
+
+![StockSync AI assistant explaining its business-only scope](docs/screenshots/ai-assistant-guardrails.jpeg)
+
+### Analytics
+
+Analytics presents sales, confirmed orders, average order value, collections,
+outstanding dues, and revenue/order trends over a selected time range.
+
+![StockSync analytics dashboard showing sales and order trends](docs/screenshots/analytics-dashboard.jpeg)
+
+### Business settings
+
+Business settings include automatic order approval controls. The shown amount
+is illustrative; approval behavior depends on the configured business setting
+and backend eligibility checks.
+
+![StockSync business settings with automatic order approval configuration](docs/screenshots/business-settings.jpeg)
 
 ## Architecture
 
