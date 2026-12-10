@@ -247,6 +247,45 @@ class OrderService:
         return _to_order_detail(saved)
 
     @staticmethod
+    def create_whatsapp_order_draft(
+        db: Session,
+        *,
+        business_id: uuid.UUID,
+        retailer_id: uuid.UUID,
+        items: list[OrderItemInput],
+        source_message_id: str,
+        notes: str | None = None,
+        requested_delivery_date: date | None = None,
+    ) -> Order:
+        """Create a pending_approval WhatsApp order draft without deducting inventory."""
+        retailer = RetailerRepository.get_retailer_by_id(db, business_id, retailer_id)
+        if retailer is None:
+            raise BusinessValidationError(
+                "Matched retailer was not found or is inactive in this business."
+            )
+
+        order_items, subtotal = _consolidate_and_build_items(db, business_id, items)
+        order_number = OrderRepository.generate_order_number(db, business_id)
+
+        order = Order(
+            business_id=business_id,
+            retailer_id=retailer.id,
+            order_number=order_number,
+            status="pending_approval",
+            source="whatsapp",
+            subtotal_amount=subtotal,
+            tax_amount=Decimal("0.00"),
+            total_amount=subtotal,
+            notes=notes,
+            source_message_id=source_message_id,
+            requested_delivery_date=requested_delivery_date,
+            items=order_items,
+        )
+        db.add(order)
+        db.flush()
+        return order
+
+    @staticmethod
     def get_order_detail(
         db: Session, actor: BusinessUser, order_id: uuid.UUID
     ) -> OrderDetailResponse:

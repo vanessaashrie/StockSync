@@ -79,7 +79,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: "AI Assistant",
     href: "/ai-assistant",
     icon: Bot,
-    description: "Gemini-powered Hinglish and natural-language order & inventory copilot.",
+    description: "Groq-powered natural-language order & inventory copilot.",
   },
   {
     key: "settings",
