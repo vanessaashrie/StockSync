@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useBackendHealth } from "@/hooks/use-backend-health";
 import { NAV_ITEMS } from "@/lib/navigation";
+import { OVERVIEW_REFRESH_EVENT } from "@/lib/overview-events";
 
 interface TopbarProps {
   onMenuOpen: () => void;
@@ -19,6 +20,12 @@ export function Topbar({ onMenuOpen }: TopbarProps) {
     ) ?? NAV_ITEMS[0];
 
   const { data, loading, error, refresh } = useBackendHealth();
+  const refreshPageData = () => {
+    refresh();
+    if (pathname === "/") {
+      window.dispatchEvent(new Event(OVERVIEW_REFRESH_EVENT));
+    }
+  };
 
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-[#EAEAEA] bg-white/95 px-4 backdrop-blur-xs sm:px-6">
@@ -56,8 +63,12 @@ export function Topbar({ onMenuOpen }: TopbarProps) {
           type="button"
           variant="outline"
           size="sm"
-          onClick={refresh}
-          title="Refresh backend health check"
+          onClick={refreshPageData}
+          title={
+            pathname === "/"
+              ? "Refresh backend health and overview data"
+              : "Refresh backend health check"
+          }
         >
           <RefreshCw className="h-3.5 w-3.5 text-[#737373]" />
           <span className="hidden sm:inline">Refresh</span>

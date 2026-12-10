@@ -42,6 +42,9 @@ The repository currently implements:
 - Business-configurable automatic order approval, disabled by default.
 - Payments, retailer balances/dues, delivery scheduling, and delivery status changes.
 - Business analytics for sales, products, retailers, payments, and deliveries.
+- A live operations overview for pending approvals, low-stock SKUs, today's
+  scheduled deliveries, active SKUs, recent orders, and the last seven days of
+  confirmed-order volume.
 - A persistent AI Business Assistant using Groq and allowlisted backend tools.
 - AI chat Markdown rendering and server-side pending stock-in actions with
   authenticated confirm/cancel operations.
@@ -49,8 +52,11 @@ The repository currently implements:
   matching, order-draft creation, and a development-only simulation endpoint.
 - Alembic schema migrations and Supabase SQL RLS policies.
 
-Some screens and workflows may still have non-live overview placeholders. Check
+Some screens outside the overview may still contain prototype content. Check
 the relevant page and API module when relying on a specific metric or workflow.
+The top-bar health indicator confirms API/database connectivity; it does not
+replace the authenticated data requests used by each page. The overview's
+Refresh button rechecks health and reloads its live data.
 There is **no demo data seeding script** in this repository at this time.
 
 ## Product screenshots
